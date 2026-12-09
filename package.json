@@ -1,0 +1,21 @@
+{
+  "name": "tradeverse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TradeVerse — Indian Stock Market Paper Trading Platform (Frontend + Backend Monorepo)",
+  "scripts": {
+    "install:frontend": "npm ci --prefix frontend",
+    "install:backend": "npm ci --prefix backend",
+    "install:all": "npm run install:backend && npm run install:frontend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "dev:backend": "npm run dev --prefix backend",
+    "seed:backend": "npm run seed --prefix backend",
+    "test:frontend": "npm test --prefix frontend",
+    "test:backend": "npm test --prefix backend",
+    "test:all": "npm run test:backend && npm run test:frontend",
+    "lint:frontend": "npm run lint --prefix frontend",
+    "lint:backend": "npm run lint --prefix backend",
+    "lint:all": "npm run lint:backend && npm run lint:frontend",
+    "build:frontend": "npm run build --prefix frontend"
+  }
+}

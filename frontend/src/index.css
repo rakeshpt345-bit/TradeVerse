@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --tv-bg: #ffffff;
+    --tv-bg-elevated: #ffffff;
+    --tv-surface: #ffffff;
+    --tv-surface-muted: #f8fafc;
+    --tv-border: #e5e7eb;
+    --tv-border-strong: #d1d5db;
+    --tv-text: #111827;
+    --tv-text-muted: #4b5563;
+    --tv-text-subtle: #6b7280;
+    --tv-accent: #00b386;
+    --tv-accent-hover: #009e76;
+    --tv-card-shadow: 0 2px 10px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+  }
+
+  .dark {
+    --tv-bg: #070c18;
+    --tv-bg-elevated: #0c1426;
+    --tv-surface: #111b30;
+    --tv-surface-muted: #0d1628;
+    --tv-border: rgba(148, 163, 184, 0.14);
+    --tv-border-strong: rgba(148, 163, 184, 0.24);
+    --tv-text: #f1f5f9;
+    --tv-text-muted: #94a3b8;
+    --tv-text-subtle: #64748b;
+    --tv-accent: #10b981;
+    --tv-accent-hover: #059669;
+    --tv-card-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.55);
+  }
+
+  html {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: var(--tv-bg);
+    color: var(--tv-text);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--tv-bg);
+    color: var(--tv-text);
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+}
+
+.font-display {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', 'Inter', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-card {
+  background-color: var(--tv-surface);
+  border: 1px solid var(--tv-border);
+  box-shadow: var(--tv-card-shadow);
+}
+
+.dark .tv-card {
+  background: linear-gradient(180deg, rgba(19, 30, 54, 0.94) 0%, rgba(13, 21, 39, 0.97) 100%);
+}
+
+.tv-card-hover {
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.tv-card-hover:hover {
+  border-color: rgba(0, 179, 134, 0.4);
+  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.08);
+}
+
+.tv-ambient-bg {
+  background-color: var(--tv-bg);
+}
+
+.dark .tv-ambient-bg {
+  background-image:
+    radial-gradient(circle at 15% 0%, rgba(16, 185, 129, 0.1), transparent 36%),
+    radial-gradient(circle at 88% 8%, rgba(56, 189, 248, 0.08), transparent 34%);
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+}
