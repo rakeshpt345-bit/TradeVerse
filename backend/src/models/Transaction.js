@@ -17,7 +17,7 @@ const transactionSchema = new mongoose.Schema(
     type: {
       type: String,
       required: true,
-      enum: ['BUY', 'SELL', 'INITIAL_CAPITAL', 'RESET'],
+      enum: ['BUY', 'SELL', 'OPTION_BUY', 'OPTION_SELL', 'INITIAL_CAPITAL', 'RESET'],
     },
     symbol: {
       type: String,

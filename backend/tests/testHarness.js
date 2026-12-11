@@ -45,7 +45,19 @@ export async function startReplicaSetMongo() {
 }
 
 export async function clearUserCollections() {
-  const names = ['users', 'wallets', 'orders', 'holdings', 'transactions', 'watchlists'];
+  const names = [
+    'users',
+    'wallets',
+    'orders',
+    'holdings',
+    'transactions',
+    'watchlists',
+    'chartannotations',
+    'replaysessions',
+    'replayorders',
+    'optionpositions',
+    'optionorders',
+  ];
   for (const name of names) {
     const col = mongoose.connection.collections[name];
     if (col) await col.deleteMany({});

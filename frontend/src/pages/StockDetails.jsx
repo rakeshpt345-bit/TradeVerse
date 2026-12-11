@@ -1,23 +1,20 @@
-import { AlertTriangle, ArrowLeft, BarChart2, Star } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, RefreshCw, Star, WifiOff } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import PriceDelta from '../components/common/PriceDelta';
 import StockBadge from '../components/common/StockBadge';
-import CandlestickChart from '../components/market/CandlestickChart';
+import InteractiveChartWorkspace from '../components/market/InteractiveChartWorkspace';
 import Card from '../components/ui/Card';
 import {
   setSelectedExchange,
   setSelectedSymbol,
 } from '../redux/features/marketSlice';
 import { toggleWatchlist } from '../redux/features/watchlistSlice';
-import { isMockMode } from '../services/apiClient';
 import { marketService } from '../services/marketService';
-import { generateCandlestickSeries, getStockPrice } from '../services/mockData';
+import { getStockPrice } from '../services/mockData';
 import { formatINR, formatVolume } from '../utils/formatters';
 import { createHoldingKey, mulMoney, subMoney } from '../utils/money';
-
-const DETAIL_TIMEFRAMES = ['1D', '1W', '1M', '3M', '1Y'];
 
 export default function StockDetails() {
   const { symbol } = useParams();
@@ -40,23 +37,40 @@ export default function StockDetails() {
   );
 
   const [fetchedDetail, setFetchedDetail] = useState(null);
-  const [notFoundError, setNotFoundError] = useState(null);
+  const [errorState, setErrorState] = useState({ kind: null, message: null });
   const [timeframe, setTimeframe] = useState('1D');
-  const [showSMA, setShowSMA] = useState(true);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     let active = true;
     async function verifyStock() {
       try {
-        const res = await marketService.getStockDetails(normalizedSymbol, activeExchange);
+        const res = await marketService.getStockDetails(normalizedSymbol, activeExchange, {
+          force: reloadNonce > 0,
+        });
         if (active) {
           setFetchedDetail(res?.stock || null);
-          setNotFoundError(null);
+          setErrorState({ kind: null, message: null });
         }
       } catch (err) {
         if (active) {
-          setFetchedDetail(null);
-          setNotFoundError(err.message || `Stock "${normalizedSymbol}" was not found.`);
+          const isNotFound =
+            err.isNotFound ||
+            err.status === 404 ||
+            err.code === 'STOCK_NOT_FOUND' ||
+            err.code === 'INVALID_SYMBOL';
+          if (isNotFound) {
+            setFetchedDetail(null);
+          }
+          setErrorState({
+            kind: isNotFound
+              ? 'NOT_FOUND'
+              : err.isRateLimited || err.status === 429
+              ? 'RATE_LIMITED'
+              : 'NETWORK',
+            message:
+              err.message || `Stock "${normalizedSymbol}" was not found.`,
+          });
         }
       }
     }
@@ -64,11 +78,20 @@ export default function StockDetails() {
     return () => {
       active = false;
     };
-  }, [normalizedSymbol, activeExchange]);
+  }, [normalizedSymbol, activeExchange, reloadNonce]);
 
-  const stock = notFoundError
+  const isConfirmedNotFound = errorState.kind === 'NOT_FOUND';
+  const stock = isConfirmedNotFound
     ? null
-    : storeStock || (fetchedDetail?.symbol === normalizedSymbol ? fetchedDetail : null);
+    : storeStock
+    ? {
+        ...fetchedDetail,
+        ...storeStock,
+        candles: fetchedDetail?.symbol === normalizedSymbol ? fetchedDetail.candles : undefined,
+      }
+    : fetchedDetail?.symbol === normalizedSymbol
+    ? fetchedDetail
+    : null;
 
   useEffect(() => {
     if (stock?.symbol) {
@@ -81,15 +104,7 @@ export default function StockDetails() {
 
   const exchangePrice = stock ? getStockPrice(stock, activeExchange) : 0;
 
-  const candles = useMemo(() => {
-    if (!stock) return [];
-    if (!isMockMode() && Array.isArray(stock.candles)) {
-      return stock.candles;
-    }
-    return generateCandlestickSeries(stock.symbol, timeframe, exchangePrice);
-  }, [stock, timeframe, exchangePrice]);
-
-  if (!stock || notFoundError) {
+  if (isConfirmedNotFound || (!stock && !errorState.kind)) {
     return (
       <Card className="p-10 text-center max-w-xl mx-auto my-8 space-y-4">
         <div className="h-14 w-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-500 flex items-center justify-center mx-auto">
@@ -99,7 +114,7 @@ export default function StockDetails() {
           Stock Not Found
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          {notFoundError || (
+          {errorState.message || (
             <>
               No NSE or BSE listing was found for symbol{' '}
               <span className="font-mono-num font-bold text-slate-800 dark:text-slate-200">
@@ -125,6 +140,30 @@ export default function StockDetails() {
             Back to Dashboard
           </button>
         </div>
+      </Card>
+    );
+  }
+
+  if (!stock && errorState.kind) {
+    return (
+      <Card className="p-10 text-center max-w-xl mx-auto my-8 space-y-4">
+        <div className="h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
+          <WifiOff className="w-7 h-7" />
+        </div>
+        <h1 className="text-xl font-display font-bold text-slate-900 dark:text-white">
+          {errorState.kind === 'RATE_LIMITED'
+            ? 'Market Feed Temporarily Busy'
+            : 'Unable to Reach Market Feed'}
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{errorState.message}</p>
+        <button
+          type="button"
+          onClick={() => setReloadNonce((n) => n + 1)}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#00B386] hover:bg-[#009E76] text-white text-xs font-bold"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Retry
+        </button>
       </Card>
     );
   }
@@ -254,39 +293,15 @@ export default function StockDetails() {
       {/* Chart + Market Fundamentals Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <Card className="xl:col-span-8 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-1.5">
-              {DETAIL_TIMEFRAMES.map((tf) => (
-                <button
-                  key={tf}
-                  type="button"
-                  onClick={() => setTimeframe(tf)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    timeframe === tf
-                      ? 'bg-sky-500/20 text-sky-600 dark:text-sky-300 border border-sky-500/40'
-                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
-                  }`}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowSMA((s) => !s)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                showSMA
-                  ? 'bg-sky-500/15 border-sky-500/35 text-sky-600 dark:text-sky-300'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-500'
-              }`}
-            >
-              <BarChart2 className="w-3.5 h-3.5" />
-              SMA (10) {showSMA ? 'On' : 'Off'}
-            </button>
-          </div>
-
-          <CandlestickChart candles={candles} height={380} showVolume showSMA={showSMA} />
+          <InteractiveChartWorkspace
+            stock={stock}
+            exchange={activeExchange}
+            timeframe={timeframe}
+            onTimeframeChange={setTimeframe}
+            onExchangeChange={switchExchange}
+            inlineHeight={390}
+            showToolsInline
+          />
         </Card>
 
         <div className="xl:col-span-4 space-y-5">

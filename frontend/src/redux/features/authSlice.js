@@ -16,6 +16,16 @@ const initialAccountData =
     ? loadUserAccountData(initialSession.user.id)
     : null;
 
+function formatAuthFailure(err, fallback) {
+  if (err?.isRateLimited || err?.status === 429) {
+    const scope = err.rateLimitScope ? ` (${err.rateLimitScope})` : '';
+    const waitHint = err.retryAfterSeconds ? ` Wait ${err.retryAfterSeconds}s before retrying.` : '';
+    const endpointHint = err.endpoint ? ` Endpoint: ${err.endpoint}.` : '';
+    return `${err.message || fallback}${scope}${waitHint}${endpointHint}`.trim();
+  }
+  return err?.message || fallback;
+}
+
 export const loginUser = createAsyncThunk(
   'auth/login',
   async (credentials, { rejectWithValue }) => {
@@ -26,7 +36,7 @@ export const loginUser = createAsyncThunk(
         : await fetchBackendAccountSnapshot();
       return { session, accountData };
     } catch (err) {
-      return rejectWithValue(err.message || 'Unable to sign in.');
+      return rejectWithValue(formatAuthFailure(err, 'Unable to sign in.'));
     }
   }
 );
@@ -41,7 +51,7 @@ export const registerUser = createAsyncThunk(
         : await fetchBackendAccountSnapshot();
       return { session, accountData };
     } catch (err) {
-      return rejectWithValue(err.message || 'Unable to create account.');
+      return rejectWithValue(formatAuthFailure(err, 'Unable to create account.'));
     }
   }
 );

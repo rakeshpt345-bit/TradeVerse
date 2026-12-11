@@ -46,3 +46,26 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
   req.authTokenPayload = decoded;
   next();
 });
+
+export const optionalAuth = asyncHandler(async (req, _res, next) => {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return next();
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token) return next();
+
+  try {
+    const decoded = jwt.verify(token, getEnv().JWT_SECRET);
+    if (decoded?.sub) {
+      const user = await User.findById(decoded.sub);
+      if (user && decoded.tokenVersion === user.tokenVersion) {
+        req.user = user;
+        req.authTokenPayload = decoded;
+      }
+    }
+  } catch {
+    // Public route fallback if token is absent/expired
+  }
+  return next();
+});

@@ -132,5 +132,6 @@ git push -u origin main
 
 - Starting virtual balance: **₹10,00,000** per newly registered user (granted once).
 - Strictly paper trading: no deposits, withdrawals, payouts, or live exchange execution.
-- NSE and BSE positions (e.g., `RELIANCE:NSE` vs `RELIANCE:BSE`) are tracked separately.
-- Market quotes under `MARKET_DATA_PROVIDER=simulated` are clearly labeled `SIMULATED`.
+- NSE and BSE positions (e.g., `RELIANCE:NSE` vs `RELIANCE:BSE`) are tracked separately across 60 synthetic stocks plus `NIFTY 50`, `SENSEX`, and `BANKNIFTY`.
+- All stock, index, Historical Replay, Rolling 30-Day-Offset Simulation (`SIMULATION_OFFSET_DAYS=30`), and Black-Scholes Synthetic Options data are labeled `SYNTHETIC DATA` / `SIMULATED MARKET` / `SYNTHETIC OPTIONS DATA` and are strictly for educational simulation (`EXCHANGE_DATA_ENABLED=false`).
+- Options trading supports buying `CE`/`PE` and closing long positions only (naked short selling is blocked).

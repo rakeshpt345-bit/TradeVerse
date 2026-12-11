@@ -30,6 +30,7 @@ export function getDefaultAccountData(userId) {
     transactions: [],
     watchlist: [],
     completedLessons: [],
+    chartAnnotations: {},
     notifications: [
       {
         id: `notif-welcome-${Date.now()}`,
@@ -145,6 +146,10 @@ export function loadUserAccountData(userId) {
     transactions: Array.isArray(saved.transactions) ? saved.transactions : [],
     watchlist: Array.isArray(saved.watchlist) ? saved.watchlist : [],
     completedLessons: Array.isArray(saved.completedLessons) ? saved.completedLessons : [],
+    chartAnnotations:
+      saved.chartAnnotations && typeof saved.chartAnnotations === 'object'
+        ? saved.chartAnnotations
+        : {},
     notifications: Array.isArray(saved.notifications)
       ? saved.notifications
       : fallback.notifications,

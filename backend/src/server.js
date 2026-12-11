@@ -5,6 +5,10 @@ import {
   startMarketSimulationJob,
   stopMarketSimulationJob,
 } from './jobs/marketSimulation.job.js';
+import {
+  startReplaySimulationJob,
+  stopReplaySimulationJob,
+} from './jobs/replaySimulation.job.js';
 import { seedStocks } from './scripts/seedStocks.js';
 import { initSocketServer } from './sockets/socket.js';
 import { logger } from './utils/logger.js';
@@ -21,6 +25,7 @@ async function bootstrap() {
   const server = http.createServer(app);
   initSocketServer(server);
   startMarketSimulationJob();
+  startReplaySimulationJob();
 
   server.listen(env.PORT, () => {
     logger.info(`TradeVerse backend listening on port ${env.PORT}`, {
@@ -32,6 +37,7 @@ async function bootstrap() {
   const shutdown = async (signal) => {
     logger.info(`Received ${signal}, shutting down gracefully...`);
     stopMarketSimulationJob();
+    stopReplaySimulationJob();
     server.close(async () => {
       await disconnectDatabase();
       process.exit(0);

@@ -27,6 +27,9 @@ export default function VirtualDisclaimerBanner({ compact = false }) {
         </span>
       </div>
       <div className="flex items-center gap-2 text-[11px] font-mono-num">
+        <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-[#00B386] font-bold">
+          SYNTHETIC DATA • SIMULATED MARKET
+        </span>
         <span>
           Source: {dataSource} {liveSimulation ? '(Sim Auto-Tick On)' : '(Static Snapshot)'}
         </span>

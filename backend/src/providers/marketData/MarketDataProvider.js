@@ -15,8 +15,16 @@ export class MarketDataProvider {
     throw new Error('MarketDataProvider.getIndices() must be implemented');
   }
 
+  async getIndex(_indexId) {
+    throw new Error('MarketDataProvider.getIndex() must be implemented');
+  }
+
   async getCandles(_symbol, _timeframe, _exchange) {
     throw new Error('MarketDataProvider.getCandles() must be implemented');
+  }
+
+  async getIndexCandles(_indexId, _timeframe) {
+    throw new Error('MarketDataProvider.getIndexCandles() must be implemented');
   }
 
   subscribe(_symbol, _listener) {

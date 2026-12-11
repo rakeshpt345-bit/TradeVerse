@@ -1,9 +1,10 @@
-import { formatINR, formatPercent } from '../../utils/formatters';
+import { formatINR, formatNumber, formatPercent } from '../../utils/formatters';
 
 export default function PriceDelta({
   change,
   changePercent,
   showAmount = true,
+  isCurrency = true,
   className = '',
   size = 'sm',
 }) {
@@ -22,7 +23,11 @@ export default function PriceDelta({
         {isPositive ? '▲' : '▼'}
       </span>
       {showAmount && typeof change === 'number' && (
-        <span>{formatINR(change, { showSign: true })}</span>
+        <span>
+          {isCurrency
+            ? formatINR(change, { showSign: true })
+            : `${change >= 0 ? '+' : ''}${formatNumber(change, 2)}`}
+        </span>
       )}
       {typeof changePercent === 'number' && (
         <span>

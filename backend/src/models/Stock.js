@@ -86,6 +86,11 @@ const stockSchema = new mongoose.Schema(
       enum: ['SIMULATED', 'AUTHORIZED'],
       default: 'SIMULATED',
     },
+    sourceType: {
+      type: String,
+      enum: ['SYNTHETIC_SAMPLE'],
+      default: 'SYNTHETIC_SAMPLE',
+    },
     lastUpdated: {
       type: Date,
       required: true,

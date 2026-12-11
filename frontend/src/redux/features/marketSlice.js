@@ -135,7 +135,8 @@ const marketSlice = createSlice({
       state.lastUpdated = new Date().toISOString();
     },
     applySocketPriceUpdate(state, action) {
-      const { symbol, exchange, price, change, changePercent } = action.payload || {};
+      const { symbol, exchange, price, high, low, volume, change, changePercent, timestamp } =
+        action.payload || {};
       if (!symbol || typeof price !== 'number') return;
       const target = state.stocks.find((s) => s.symbol === symbol);
       if (target) {
@@ -149,7 +150,10 @@ const marketSlice = createSlice({
         target.price = target.prices.NSE;
         if (typeof change === 'number') target.change = change;
         if (typeof changePercent === 'number') target.changePercent = changePercent;
-        state.lastUpdated = new Date().toISOString();
+        if (typeof high === 'number') target.high = Math.max(target.high || high, high);
+        if (typeof low === 'number') target.low = Math.min(target.low || low, low);
+        if (typeof volume === 'number') target.volume = volume;
+        state.lastUpdated = timestamp || new Date().toISOString();
       }
     },
     applySocketIndexUpdate(state, action) {

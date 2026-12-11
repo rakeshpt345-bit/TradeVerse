@@ -91,16 +91,19 @@ export default function Markets() {
 
         <div className="flex flex-wrap items-center gap-3">
           {indices.map((idx) => (
-            <div
+            <button
               key={idx.id}
-              className="px-3.5 py-2 rounded-xl tv-card flex items-center gap-3 text-xs"
+              type="button"
+              onClick={() => navigate(`/indices/${encodeURIComponent(idx.id || idx.name)}`)}
+              aria-label={`Open ${idx.name} index details`}
+              className="px-3.5 py-2 rounded-xl tv-card tv-card-hover flex items-center gap-3 text-xs cursor-pointer"
             >
               <span className="font-semibold text-slate-500 dark:text-slate-400">{idx.name}</span>
               <span className="font-mono-num font-bold text-slate-900 dark:text-white">
                 {idx.value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </span>
               <PriceDelta changePercent={idx.changePercent} showAmount={false} size="xs" />
-            </div>
+            </button>
           ))}
         </div>
       </div>

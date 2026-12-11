@@ -5,6 +5,9 @@ const SECONDARY_TABS = [
   { label: 'Holdings', to: '/portfolio' },
   { label: 'Orders', to: '/orders' },
   { label: 'Watchlist', to: '/watchlist' },
+  { label: 'Options', to: '/options' },
+  { label: 'Historical Replay', to: '/simulation' },
+  { label: 'Rolling 30D', to: '/rolling' },
 ];
 
 export default function SubNavTabs() {

@@ -60,6 +60,33 @@ describe('Market Data APIs, Invalid Symbols & Quote Validation', () => {
     expect(res.body.code).toBe('STOCK_NOT_FOUND');
   });
 
+  it('returns index details and historical candles for NIFTY50 & SENSEX and 404 for unknown index', async () => {
+    const niftyRes = await request(app).get('/api/market/indices/NIFTY50');
+    expect(niftyRes.status).toBe(200);
+    expect(niftyRes.body.index.id).toBe('NIFTY50');
+    expect(niftyRes.body.index.name).toBe('NIFTY 50');
+    expect(niftyRes.body.index.exchange).toBe('NSE');
+    expect(Array.isArray(niftyRes.body.index.candles)).toBe(true);
+
+    const sensexRes = await request(app).get('/api/market/indices/SENSEX');
+    expect(sensexRes.status).toBe(200);
+    expect(sensexRes.body.index.id).toBe('SENSEX');
+    expect(sensexRes.body.index.exchange).toBe('BSE');
+
+    const candle6M = await request(app).get('/api/market/indices/NIFTY50/candles?timeframe=6M');
+    expect(candle6M.status).toBe(200);
+    expect(candle6M.body.source).toBe('SIMULATED');
+    expect(candle6M.body.candles.length).toBeGreaterThan(20);
+
+    const candle5Y = await request(app).get('/api/market/indices/SENSEX/candles?timeframe=5Y');
+    expect(candle5Y.status).toBe(200);
+    expect(candle5Y.body.candles.length).toBeGreaterThan(20);
+
+    const unknownIdx = await request(app).get('/api/market/indices/BADINDEX');
+    expect(unknownIdx.status).toBe(404);
+    expect(unknownIdx.body.code).toBe('INDEX_NOT_FOUND');
+  });
+
   it('validates all assertFreshMarketQuote() conditions strictly', () => {
     const baseQuote = {
       symbol: 'RELIANCE',

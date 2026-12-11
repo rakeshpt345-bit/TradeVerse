@@ -38,7 +38,15 @@ export class AuthorizedMarketProvider extends MarketDataProvider {
     this.assertConfigured();
   }
 
+  async getIndex() {
+    this.assertConfigured();
+  }
+
   async getCandles() {
+    this.assertConfigured();
+  }
+
+  async getIndexCandles() {
     this.assertConfigured();
   }
 }

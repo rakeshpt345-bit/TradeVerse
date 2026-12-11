@@ -1,20 +1,33 @@
 import { getEnv } from '../config/environment.js';
+import { LicensedMarketDataProvider } from '../market-data/providers/LicensedMarketDataProvider.js';
+import { SimulatorProvider } from '../market-data/providers/SimulatorProvider.js';
 import Stock from '../models/Stock.js';
 import { AuthorizedMarketProvider } from '../providers/marketData/AuthorizedMarketProvider.js';
-import { SimulatedMarketProvider } from '../providers/marketData/SimulatedMarketProvider.js';
 import { ApiError } from '../utils/ApiError.js';
 
 export const MAX_CLOCK_SKEW_MS = 5000;
 
 let activeProvider = null;
 
+export function isSimulatorMode(providerName) {
+  const normalized = String(providerName || '').trim().toLowerCase();
+  return normalized === 'simulated' || normalized === 'simulator';
+}
+
 export function getMarketDataProvider() {
   if (!activeProvider) {
     const env = getEnv();
-    activeProvider =
-      env.MARKET_DATA_PROVIDER === 'authorized'
-        ? new AuthorizedMarketProvider(env.MARKET_DATA_API_KEY)
-        : new SimulatedMarketProvider();
+    if (env.MARKET_DATA_PROVIDER === 'licensed') {
+      activeProvider = new LicensedMarketDataProvider({
+        MARKET_DATA_API_KEY: env.MARKET_DATA_API_KEY,
+        EXCHANGE_DATA_ENABLED: env.EXCHANGE_DATA_ENABLED,
+        EXCHANGE_DATA_LICENSE_STATUS: env.EXCHANGE_DATA_LICENSE_STATUS,
+      });
+    } else if (env.MARKET_DATA_PROVIDER === 'authorized') {
+      activeProvider = new AuthorizedMarketProvider(env.MARKET_DATA_API_KEY);
+    } else {
+      activeProvider = new SimulatorProvider();
+    }
   }
   return activeProvider;
 }
@@ -47,7 +60,11 @@ export function assertFreshMarketQuote(stockDoc) {
     );
   }
 
-  if (stockDoc.lastUpdated === null || stockDoc.lastUpdated === undefined || stockDoc.lastUpdated === '') {
+  if (
+    stockDoc.lastUpdated === null ||
+    stockDoc.lastUpdated === undefined ||
+    stockDoc.lastUpdated === ''
+  ) {
     throw new ApiError(
       422,
       `Market quote timestamp is missing for ${stockDoc.symbol} (${stockDoc.exchange}).`,

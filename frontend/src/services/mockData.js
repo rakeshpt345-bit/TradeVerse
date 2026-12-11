@@ -33,6 +33,22 @@ export const MOCK_INDICES = [
       25240, 25265, 25250, 25285, 25270, 25296.4,
     ],
   },
+  {
+    id: 'BANKNIFTY',
+    name: 'NIFTY BANK',
+    exchange: 'NSE',
+    value: 53420.85,
+    change: 348.6,
+    changePercent: 0.66,
+    open: 53110.0,
+    high: 53512.4,
+    low: 53042.15,
+    prevClose: 53072.25,
+    sparkline: [
+      53072, 53110, 53145, 53120, 53190, 53230, 53205, 53265, 53310, 53285,
+      53340, 53375, 53360, 53395, 53410, 53420.85,
+    ],
+  },
 ];
 
 export const MOCK_STOCKS = [
@@ -393,6 +409,71 @@ export function generateCandlestickSeries(symbol, timeframe = '1D', currentPrice
     const high = Math.max(open, close) + wickUp;
     const low = Math.max(5, Math.min(open, close) - wickDown);
     const volume = Math.round(150000 + nextRand() * 680000);
+
+    raw.push({
+      time,
+      open: Number(open.toFixed(2)),
+      high: Number(high.toFixed(2)),
+      low: Number(low.toFixed(2)),
+      close: Number(close.toFixed(2)),
+      volume,
+    });
+    cursor = close;
+  }
+
+  return raw;
+}
+
+const INDEX_TIMEFRAME_SPEC = {
+  '1m': { points: 48, stepSec: 60, vol: 0.0025 },
+  '5m': { points: 54, stepSec: 300, vol: 0.0032 },
+  '15m': { points: 56, stepSec: 900, vol: 0.004 },
+  '30m': { points: 56, stepSec: 1800, vol: 0.0048 },
+  '1h': { points: 60, stepSec: 3600, vol: 0.0055 },
+  '1D': { points: 72, stepSec: 300, vol: 0.0045 },
+  '1W': { points: 56, stepSec: 3600, vol: 0.007 },
+  '1M': { points: 30, stepSec: 86400, vol: 0.012 },
+  '3M': { points: 90, stepSec: 86400, vol: 0.016 },
+  '6M': { points: 90, stepSec: 86400 * 2, vol: 0.018 },
+  '1Y': { points: 120, stepSec: 86400 * 3, vol: 0.022 },
+  '5Y': { points: 130, stepSec: 86400 * 14, vol: 0.032 },
+};
+
+/**
+ * Deterministic OHLCV series generator for simulated market indices (1D..5Y)
+ */
+export function generateIndexCandlestickSeries(indexId, timeframe = '1D', currentValue = 25296.4) {
+  const spec = INDEX_TIMEFRAME_SPEC[timeframe] || INDEX_TIMEFRAME_SPEC['1D'];
+  const { points: count, stepSec, vol } = spec;
+
+  let seed = 0;
+  const key = `IDX-${indexId}-${timeframe}`;
+  for (let i = 0; i < key.length; i += 1) {
+    seed = (seed * 31 + key.charCodeAt(i)) % 2147483647;
+  }
+  const nextRand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const endSec = nowSec - (nowSec % stepSec);
+  const raw = [];
+  let cursor = currentValue * (0.94 + nextRand() * 0.04);
+
+  for (let i = 0; i < count; i += 1) {
+    const time = endSec - (count - 1 - i) * stepSec;
+    const drift = (currentValue - cursor) / Math.max(4, count - i);
+    const shock = (nextRand() - 0.48) * currentValue * vol;
+    const open = cursor;
+    let close = Math.max(100, open + drift + shock);
+    if (i === count - 1) close = currentValue;
+
+    const wickUp = Math.abs(nextRand()) * currentValue * vol * 0.6;
+    const wickDown = Math.abs(nextRand()) * currentValue * vol * 0.6;
+    const high = Math.max(open, close) + wickUp;
+    const low = Math.max(50, Math.min(open, close) - wickDown);
+    const volume = Math.round(1200000 + nextRand() * 3800000);
 
     raw.push({
       time,

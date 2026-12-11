@@ -8,7 +8,7 @@ export function generateIdempotencyKey() {
 }
 
 function isRetryableNetworkError(err) {
-  if (!err) return false;
+  if (!err || err.isRateLimited || err.status === 429) return false;
   // Never retry explicit 4xx client/business validation errors
   if (typeof err.status === 'number' && err.status >= 400 && err.status < 500) {
     return false;

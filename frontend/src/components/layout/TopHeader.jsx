@@ -35,6 +35,8 @@ import TradeVerseLogo from '../common/TradeVerseLogo';
 const TOP_NAV_LINKS = [
   { label: 'Stocks', to: '/markets' },
   { label: 'Trade Desk', to: '/trade' },
+  { label: 'Options', to: '/options' },
+  { label: 'Simulation', to: '/simulation' },
   { label: 'Learning', to: '/learning' },
 ];
 
@@ -430,6 +432,9 @@ export default function TopHeader() {
               { label: 'Explore', to: '/' },
               { label: 'Stocks', to: '/markets' },
               { label: 'Trade Desk', to: '/trade' },
+              { label: 'Options', to: '/options' },
+              { label: 'Historical Replay', to: '/simulation' },
+              { label: 'Rolling 30D', to: '/rolling' },
               { label: 'Holdings & Wallet', to: '/portfolio' },
               { label: 'Orders', to: '/orders' },
               { label: 'Watchlist', to: '/watchlist' },

@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import { getEnv } from '../config/environment.js';
 import Holding from '../models/Holding.js';
+import OptionOrder from '../models/OptionOrder.js';
+import OptionPosition from '../models/OptionPosition.js';
 import Order from '../models/Order.js';
 import Transaction from '../models/Transaction.js';
 import Wallet from '../models/Wallet.js';
@@ -19,13 +21,16 @@ export async function getWalletByUserId(userId, session = null) {
 
 export async function syncWalletInvestedAmount(userId, session = null) {
   const holdingQuery = Holding.find({ userId });
-  if (session) holdingQuery.session(session);
-  const holdings = await holdingQuery;
+  const optQuery = OptionPosition.find({ userId, quantity: { $gt: 0 } });
+  if (session) {
+    holdingQuery.session(session);
+    optQuery.session(session);
+  }
+  const [holdings, optionPositions] = await Promise.all([holdingQuery, optQuery]);
 
-  const investedAmountPaise = holdings.reduce(
-    (sum, h) => sum + (h.totalCostBasisPaise || 0),
-    0
-  );
+  const investedAmountPaise =
+    holdings.reduce((sum, h) => sum + (h.totalCostBasisPaise || 0), 0) +
+    optionPositions.reduce((sum, p) => sum + (p.totalCostBasisPaise || 0), 0);
 
   await Wallet.updateOne(
     { userId },
@@ -40,7 +45,7 @@ export async function syncWalletInvestedAmount(userId, session = null) {
  * Atomically resets a user's virtual paper trading account:
  * - Restores available virtual balance to ₹10,00,000
  * - Clears reserved balance, invested amount, and realized P&L
- * - Deletes open holdings and active/historical paper orders
+ * - Deletes open holdings, equity orders, and synthetic options positions/orders
  * - Appends an immutable RESET ledger entry and updates lastResetAt on Wallet
  */
 export async function resetVirtualWallet(userId) {
@@ -57,9 +62,11 @@ export async function resetVirtualWallet(userId) {
         throw new ApiError(404, 'Virtual wallet not found.', 'WALLET_NOT_FOUND');
       }
 
-      // Cancel/clear holdings and orders atomically
+      // Cancel/clear holdings, stock orders, and options positions/orders atomically
       await Holding.deleteMany({ userId }).session(session);
       await Order.deleteMany({ userId }).session(session);
+      await OptionPosition.deleteMany({ userId }).session(session);
+      await OptionOrder.deleteMany({ userId }).session(session);
 
       wallet.availableBalancePaise = initialBalancePaise;
       wallet.reservedBalancePaise = 0;

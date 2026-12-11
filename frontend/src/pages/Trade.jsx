@@ -11,9 +11,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import PriceDelta from '../components/common/PriceDelta';
-import StockBadge from '../components/common/StockBadge';
-import CandlestickChart from '../components/market/CandlestickChart';
+import InteractiveChartWorkspace from '../components/market/InteractiveChartWorkspace';
 import Card from '../components/ui/Card';
 import OrderModal from '../components/ui/OrderModal';
 import {
@@ -25,7 +23,7 @@ import {
   dismissOrderFeedback,
   placePaperOrder,
 } from '../redux/features/ordersSlice';
-import { generateCandlestickSeries, getStockPrice } from '../services/mockData';
+import { getStockPrice } from '../services/mockData';
 import { calculateVirtualCharges, formatINR } from '../utils/formatters';
 import { addMoney, createHoldingKey, mulMoney, subMoney } from '../utils/money';
 
@@ -113,8 +111,6 @@ export default function Trade() {
 
   const limitPrice =
     customLimit?.key === holdingKey ? customLimit.price : String(marketPrice);
-
-  const candles = generateCandlestickSeries(stock.symbol, timeframe, marketPrice);
 
   const parsedQty = Math.floor(Number(quantity) || 0);
   const effectivePrice = orderType === 'LIMIT' ? Number(limitPrice || 0) : marketPrice;
@@ -218,82 +214,42 @@ export default function Trade() {
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Left: Stock Selector + Chart */}
+        {/* Left: Stock Selector + Interactive Chart Workspace */}
         <Card className="xl:col-span-7 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <StockBadge
-                symbol={stock.symbol}
-                shortCode={stock.shortCode}
-                badgeBg={stock.badgeBg}
-                size="lg"
-              />
-              <div>
-                <select
-                  aria-label="Select stock to trade"
-                  value={stock.symbol}
-                  onChange={(e) => handleSelectStock(e.target.value)}
-                  className="font-display font-bold text-base sm:text-lg bg-transparent text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-                >
-                  {stocks.map((s) => (
-                    <option
-                      key={s.symbol}
-                      value={s.symbol}
-                      className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                    >
-                      {s.symbol} — {s.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-xs text-slate-500 dark:text-slate-400">{stock.sector}</span>
-                  <span className="text-slate-400">•</span>
-                  <div className="inline-flex gap-1">
-                    {['NSE', 'BSE'].map((ex) => (
-                      <button
-                        key={ex}
-                        type="button"
-                        onClick={() => handleSelectExchange(ex)}
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${
-                          activeExchange === ex
-                            ? 'bg-emerald-500 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                        }`}
-                      >
-                        {ex}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="text-right">
-              <p className="text-2xl font-display font-extrabold font-mono-num text-slate-900 dark:text-white">
-                {formatINR(marketPrice)}
-              </p>
-              <PriceDelta change={stock.change} changePercent={stock.changePercent} size="xs" />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 border-y border-slate-200/70 dark:border-slate-800/70 py-2.5">
-            {['15m', '1h', '1D', '1W', '1M'].map((tf) => (
-              <button
-                key={tf}
-                type="button"
-                onClick={() => setTimeframe(tf)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                  timeframe === tf
-                    ? 'bg-sky-500/20 text-sky-600 dark:text-sky-300 border border-sky-500/40'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <label htmlFor="trade-stock-select" className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                Instrument:
+              </label>
+              <select
+                id="trade-stock-select"
+                aria-label="Select stock to trade"
+                value={stock.symbol}
+                onChange={(e) => handleSelectStock(e.target.value)}
+                className="font-display font-bold text-sm px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0b1222] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-[#00B386] cursor-pointer"
               >
-                {tf}
-              </button>
-            ))}
+                {stocks.map((s) => (
+                  <option
+                    key={s.symbol}
+                    value={s.symbol}
+                    className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                  >
+                    {s.symbol} — {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{stock.sector}</span>
           </div>
 
-          <CandlestickChart candles={candles} height={350} showVolume showSMA />
+          <InteractiveChartWorkspace
+            stock={stock}
+            exchange={activeExchange}
+            timeframe={timeframe}
+            onTimeframeChange={setTimeframe}
+            onExchangeChange={handleSelectExchange}
+            inlineHeight={360}
+          />
         </Card>
 
         {/* Right: Full Order Ticket */}

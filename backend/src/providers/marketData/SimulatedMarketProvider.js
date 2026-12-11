@@ -1,24 +1,31 @@
 import { EventEmitter } from 'node:events';
+import { getEnv } from '../../config/environment.js';
+import { stepSyntheticIndex } from '../../market-data/indices/indexSimulator.js';
+import {
+  SYNTHETIC_DATA_MODE,
+  SYNTHETIC_SOURCE_TYPE,
+} from '../../market-data/sample-data/instruments.js';
+import {
+  resolveIndexId,
+  SYNTHETIC_INDICES,
+} from '../../market-data/sample-data/sampleIndexData.js';
+import { generateDeterministicOhlcCandles } from '../../market-data/services/historicalCandleEngine.js';
+import marketClockService from '../../market-data/services/marketClockService.js';
+import {
+  computeDeterministicStockFactor,
+  computeNextSyntheticQuote,
+} from '../../market-data/stock/stockSimulator.js';
 import Stock from '../../models/Stock.js';
 import { seedStocks } from '../../scripts/seedStocks.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { paiseToRupees } from '../../utils/money.js';
 import { MarketDataProvider } from './MarketDataProvider.js';
 
-const TIMEFRAME_CONFIG = {
-  '1m': { points: 48, stepSec: 60 },
-  '5m': { points: 54, stepSec: 300 },
-  '15m': { points: 56, stepSec: 900 },
-  '1h': { points: 60, stepSec: 3600 },
-  '1D': { points: 72, stepSec: 300 },
-  '1W': { points: 56, stepSec: 3600 },
-  '1M': { points: 30, stepSec: 86400 },
-  '3M': { points: 90, stepSec: 86400 },
-  '1Y': { points: 120, stepSec: 86400 * 3 },
-};
-
 function formatStockDoc(doc, allForSymbol = []) {
-  const prices = { NSE: paiseToRupees(doc.currentPricePaise), BSE: paiseToRupees(doc.currentPricePaise) };
+  const prices = {
+    NSE: paiseToRupees(doc.currentPricePaise),
+    BSE: paiseToRupees(doc.currentPricePaise),
+  };
   const exchanges = [];
 
   for (const item of allForSymbol) {
@@ -58,107 +65,21 @@ function formatStockDoc(doc, allForSymbol = []) {
     shortCode: doc.shortCode || doc.symbol.slice(0, 3),
     marketStatus: doc.marketStatus,
     dataSource: 'SIMULATED',
+    sourceType: SYNTHETIC_SOURCE_TYPE,
+    dataMode: SYNTHETIC_DATA_MODE,
+    simulationLabel: 'SYNTHETIC DATA',
     lastUpdated: doc.lastUpdated?.toISOString() || new Date().toISOString(),
   };
-}
-
-function generateDeterministicCandles(symbol, timeframe = '1D', currentPrice = 1548.75) {
-  const tf = TIMEFRAME_CONFIG[timeframe] || TIMEFRAME_CONFIG['1D'];
-  const { points: count, stepSec } = tf;
-
-  let seed = 0;
-  const key = `${symbol}-${timeframe}`;
-  for (let i = 0; i < key.length; i += 1) {
-    seed = (seed * 31 + key.charCodeAt(i)) % 2147483647;
-  }
-  const nextRand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  const endSec = nowSec - (nowSec % stepSec);
-  const volatility =
-    timeframe === '1Y'
-      ? 0.022
-      : timeframe === '3M'
-      ? 0.016
-      : timeframe === '1M'
-      ? 0.012
-      : timeframe === '1W'
-      ? 0.007
-      : 0.0045;
-
-  const raw = [];
-  let cursor = currentPrice * (0.94 + nextRand() * 0.04);
-
-  for (let i = 0; i < count; i += 1) {
-    const time = endSec - (count - 1 - i) * stepSec;
-    const drift = (currentPrice - cursor) / Math.max(4, count - i);
-    const shock = (nextRand() - 0.48) * currentPrice * volatility;
-    const open = cursor;
-    let close = Math.max(10, open + drift + shock);
-    if (i === count - 1) close = currentPrice;
-
-    const wickUp = Math.abs(nextRand()) * currentPrice * volatility * 0.7;
-    const wickDown = Math.abs(nextRand()) * currentPrice * volatility * 0.7;
-    const high = Math.max(open, close) + wickUp;
-    const low = Math.max(5, Math.min(open, close) - wickDown);
-    const volume = Math.round(150000 + nextRand() * 680000);
-
-    raw.push({
-      time,
-      open: Number(open.toFixed(2)),
-      high: Number(high.toFixed(2)),
-      low: Number(low.toFixed(2)),
-      close: Number(close.toFixed(2)),
-      volume,
-    });
-    cursor = close;
-  }
-  return raw;
 }
 
 export class SimulatedMarketProvider extends MarketDataProvider {
   constructor() {
     super();
     this.emitter = new EventEmitter();
-    this.indices = [
-      {
-        id: 'SENSEX',
-        name: 'SENSEX',
-        symbol: 'SENSEX',
-        exchange: 'BSE',
-        value: 82640.17,
-        change: 724.09,
-        changePercent: 0.88,
-        open: 82010.45,
-        high: 82790.3,
-        low: 81945.1,
-        prevClose: 81916.08,
-        sparkline: [
-          81916, 81980, 82040, 82010, 82120, 82195, 82160, 82245, 82310, 82280, 82390,
-          82440, 82410, 82530, 82585, 82640.17,
-        ],
-      },
-      {
-        id: 'NIFTY50',
-        name: 'NIFTY 50',
-        symbol: 'NIFTY 50',
-        exchange: 'NSE',
-        value: 25296.4,
-        change: 209.15,
-        changePercent: 0.83,
-        open: 25115.2,
-        high: 25340.8,
-        low: 25095.6,
-        prevClose: 25087.25,
-        sparkline: [
-          25087, 25105, 25130, 25118, 25165, 25180, 25152, 25195, 25220, 25205, 25240,
-          25265, 25250, 25285, 25270, 25296.4,
-        ],
-      },
-    ];
+    this.indices = SYNTHETIC_INDICES.map((item) => ({
+      ...item,
+      sparkline: [...item.sparkline],
+    }));
   }
 
   async ensureSeeded() {
@@ -235,12 +156,55 @@ export class SimulatedMarketProvider extends MarketDataProvider {
   }
 
   async getIndices() {
-    return this.indices.map((idx) => ({ ...idx }));
+    const clock = marketClockService.getClockState();
+    return this.indices.map((idx) => ({
+      ...idx,
+      sourceType: SYNTHETIC_SOURCE_TYPE,
+      dataMode: SYNTHETIC_DATA_MODE,
+      simulationLabel: 'SYNTHETIC DATA',
+      lastUpdated: clock.simulationTimestamp,
+    }));
+  }
+
+  async getIndex(indexId) {
+    const resolved = resolveIndexId(indexId);
+    if (!resolved) {
+      throw new ApiError(400, 'Index identifier is required.', 'INVALID_INDEX');
+    }
+    const found = this.indices.find((idx) => idx.id === resolved);
+    if (!found) {
+      throw new ApiError(404, `Market index "${indexId}" was not found.`, 'INDEX_NOT_FOUND');
+    }
+    return {
+      ...found,
+      dataSource: 'SIMULATED',
+      sourceType: SYNTHETIC_SOURCE_TYPE,
+      dataMode: SYNTHETIC_DATA_MODE,
+      simulationLabel: 'SYNTHETIC DATA',
+      lastUpdated: new Date().toISOString(),
+    };
   }
 
   async getCandles(symbol, timeframe = '1D', exchange = 'NSE') {
     const stock = await this.getStock(symbol, exchange);
-    return generateDeterministicCandles(stock.symbol, timeframe, stock.price);
+    const clock = marketClockService.getClockState();
+    return generateDeterministicOhlcCandles({
+      symbol: `${stock.symbol}:${stock.activeExchange}`,
+      timeframe,
+      anchorPrice: stock.price,
+      anchorTimeMs: clock.simulationTimestampMs,
+    });
+  }
+
+  async getIndexCandles(indexId, timeframe = '1D') {
+    const index = await this.getIndex(indexId);
+    const clock = marketClockService.getClockState();
+    return generateDeterministicOhlcCandles({
+      symbol: index.id,
+      timeframe,
+      anchorPrice: index.value,
+      anchorTimeMs: clock.simulationTimestampMs,
+    });
   }
 
   subscribe(symbol, listener) {
@@ -252,74 +216,123 @@ export class SimulatedMarketProvider extends MarketDataProvider {
   }
 
   /**
-   * Controlled educational simulation tick.
-   * Accepts an optional deterministic delta function or uses bounded random walk.
+   * Controlled deterministic synthetic market tick synchronized with marketClockService.
+   * Uses a single MongoDB bulkWrite instead of sequential N+1 doc.save() round-trips,
+   * and only advances the clock or emits in-memory events after DB persistence succeeds.
    */
   async simulateMarketTick(deltaFactorFn = null) {
     await this.ensureSeeded();
-    const docs = await Stock.find();
+    const env = getEnv();
+    const nextTickNumber = marketClockService.tickCount + 1;
+    const seed = env.SIMULATION_SEED || 'tradeverse-demo';
+    const docs = await Stock.find().lean();
     const now = new Date();
+    const nowIso = now.toISOString();
+
+    const bulkOps = [];
     const updates = [];
 
     for (const doc of docs) {
       const factor =
         typeof deltaFactorFn === 'function'
           ? deltaFactorFn(doc)
-          : 1 + (Math.random() - 0.495) * 0.004;
+          : computeDeterministicStockFactor({
+              symbol: doc.symbol,
+              exchange: doc.exchange,
+              tickNumber: nextTickNumber,
+              seed,
+            });
 
-      const nextPricePaise = Math.max(100, Math.round(doc.currentPricePaise * factor));
-      doc.currentPricePaise = nextPricePaise;
-      doc.highPaise = Math.max(doc.highPaise, nextPricePaise);
-      doc.lowPaise = Math.min(doc.lowPaise, nextPricePaise);
-      doc.volume += Math.round(Math.random() * 1200);
-      doc.lastUpdated = now;
-      await doc.save();
+      const nextQuote = computeNextSyntheticQuote({
+        currentPricePaise: doc.currentPricePaise,
+        highPaise: doc.highPaise,
+        lowPaise: doc.lowPaise,
+        factor,
+        tickNumber: nextTickNumber,
+        symbol: doc.symbol,
+        seed,
+      });
 
-      const price = paiseToRupees(nextPricePaise);
+      const nextVolume = doc.volume + nextQuote.addedVolume;
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: doc._id },
+          update: {
+            $set: {
+              currentPricePaise: nextQuote.currentPricePaise,
+              highPaise: nextQuote.highPaise,
+              lowPaise: nextQuote.lowPaise,
+              volume: nextVolume,
+              lastUpdated: now,
+            },
+          },
+        },
+      });
+
+      const price = paiseToRupees(nextQuote.currentPricePaise);
       const prevClose = paiseToRupees(doc.previousClosePaise);
       const change = Number((price - prevClose).toFixed(2));
       const changePercent =
         prevClose > 0 ? Number(((change / prevClose) * 100).toFixed(2)) : 0;
 
-      const payload = {
+      updates.push({
         symbol: doc.symbol,
         exchange: doc.exchange,
         price,
+        open: paiseToRupees(doc.openPaise),
+        high: paiseToRupees(nextQuote.highPaise),
+        low: paiseToRupees(nextQuote.lowPaise),
+        volume: nextVolume,
         change,
         changePercent,
         source: 'SIMULATED',
-        timestamp: now.toISOString(),
-      };
-      updates.push(payload);
-      this.emitter.emit(`price:${doc.symbol}`, payload);
+        sourceType: SYNTHETIC_SOURCE_TYPE,
+        dataMode: SYNTHETIC_DATA_MODE,
+        simulationLabel: 'SYNTHETIC DATA',
+        timestamp: nowIso,
+      });
     }
 
-    // Update simulated indices
+    let modifiedCount = 0;
+    if (bulkOps.length > 0) {
+      const writeResult = await Stock.bulkWrite(bulkOps, { ordered: false });
+      modifiedCount = writeResult?.modifiedCount ?? bulkOps.length;
+    }
+
+    // Advance centralized clock and emit local events ONLY after bulk persistence succeeds
+    const clock = marketClockService.advanceTick();
+    for (const payload of updates) {
+      payload.simulationTimestamp = clock.simulationTimestamp;
+      this.emitter.emit(`price:${payload.symbol}`, payload);
+    }
+
     const indexUpdates = this.indices.map((idx) => {
-      const factor =
-        typeof deltaFactorFn === 'function'
-          ? 1.0005
-          : 1 + (Math.random() - 0.495) * 0.0014;
-      const nextVal = Number(Math.max(100, idx.value * factor).toFixed(2));
-      const chg = Number((nextVal - idx.prevClose).toFixed(2));
-      const chgPct = Number(((chg / idx.prevClose) * 100).toFixed(2));
-      idx.value = nextVal;
-      idx.change = chg;
-      idx.changePercent = chgPct;
-      idx.high = Math.max(idx.high, nextVal);
-      idx.low = Math.min(idx.low, nextVal);
-      idx.sparkline = [...idx.sparkline.slice(1), nextVal];
+      const updated = stepSyntheticIndex(idx, {
+        tickNumber: clock.tickCount,
+        seed,
+        deltaFactor: typeof deltaFactorFn === 'function' ? 1.0005 : null,
+      });
       return {
-        id: idx.id,
-        symbol: idx.symbol,
-        value: nextVal,
-        change: chg,
-        changePercent: chgPct,
+        id: updated.id,
+        symbol: updated.symbol,
+        exchange: updated.exchange,
+        value: updated.value,
+        change: updated.change,
+        changePercent: updated.changePercent,
         source: 'SIMULATED',
-        timestamp: now.toISOString(),
+        sourceType: SYNTHETIC_SOURCE_TYPE,
+        dataMode: SYNTHETIC_DATA_MODE,
+        simulationLabel: 'SYNTHETIC DATA',
+        timestamp: nowIso,
+        simulationTimestamp: clock.simulationTimestamp,
       };
     });
 
-    return { stockUpdates: updates, indexUpdates };
+    return {
+      stockUpdates: updates,
+      indexUpdates,
+      clock,
+      persistedCount: modifiedCount,
+    };
   }
 }

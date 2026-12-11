@@ -137,6 +137,33 @@ describe('Socket.IO Subscription-Based Market Stream & Private Order/Portfolio R
       expect(orderEvt.order.status).toBe('EXECUTED');
       expect(portfolioEvt.holdings).toHaveLength(1);
       expect(publicReceivedPrivate).toBe(false);
+
+      // Phase 11: options:subscribe, rolling:subscribe, market:status, and private replay control
+      relianceClient.emit('options:subscribe', { underlying: 'NIFTY50' });
+      relianceClient.emit('rolling:subscribe');
+      await new Promise((r) => setTimeout(r, 60));
+
+      const statusPromise = new Promise((resolve) => {
+        relianceClient.once('market:status', resolve);
+      });
+      const rollingPromise = new Promise((resolve) => {
+        relianceClient.once('rolling:tick', resolve);
+      });
+      const optionsPromise = new Promise((resolve) => {
+        relianceClient.once('options:update', resolve);
+      });
+
+      await runMarketSimulationStep({ ignorePause: true });
+
+      const [statusEvt, rollingEvt, optionsEvt] = await Promise.all([
+        statusPromise,
+        rollingPromise,
+        optionsPromise,
+      ]);
+      expect(statusEvt.timezone).toBe('Asia/Kolkata');
+      expect(rollingEvt.status.offsetDays).toBe(30);
+      expect(optionsEvt.chain.underlying).toBe('NIFTY50');
+      expect(optionsEvt.chain.sourceType).toBe('SYNTHETIC_MODEL');
     } finally {
       relianceClient.disconnect();
       tcsOnlyClient.disconnect();

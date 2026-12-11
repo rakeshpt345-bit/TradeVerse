@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import {
   applySimulatedMarketStep,
   applySocketIndexUpdate,
@@ -10,7 +10,6 @@ import { marketSocketService } from '../services/socketService';
 
 export function useMarketSocket() {
   const dispatch = useDispatch();
-  const liveSimulation = useSelector((state) => state.market.liveSimulation);
 
   useEffect(() => {
     marketSocketService.connect(
@@ -31,5 +30,5 @@ export function useMarketSocket() {
     return () => {
       marketSocketService.disconnect();
     };
-  }, [dispatch, liveSimulation]);
+  }, [dispatch]);
 }
