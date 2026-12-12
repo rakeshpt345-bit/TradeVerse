@@ -20,10 +20,13 @@ globalThis.localStorage = {
 };
 
 const { default: apiClient } = await import('../src/services/apiClient.js');
-const { marketService } = await import('../src/services/marketService.js');
-const { optionsService, buildModifyOptionOrderUpdates } = await import(
-  '../src/services/optionsService.js'
-);
+const { marketService, resolveIndexId } = await import('../src/services/marketService.js');
+const {
+  optionsService,
+  buildModifyOptionOrderUpdates,
+  resolveKnownOptionIndexUnderlying,
+  resolveOptionUnderlyingMatch,
+} = await import('../src/services/optionsService.js');
 const { simulationService } = await import('../src/services/simulationService.js');
 const {
   buildCandleCacheKey,
@@ -1316,6 +1319,63 @@ test('Options Service: NIFTY50/BANKNIFTY/SENSEX chains, quote lookup, order modi
     );
     // Invalid remaining <= 0 throws cleanly
     assert.throws(() => buildModifyOptionOrderUpdates(partialOrd, { desiredRemainingQuantity: '0' }));
+
+    // 4. Canonical underlying resolution confirms NIFTY50/BANKNIFTY/SENSEX and rejects unsupported stocks
+    const canonicalUnderlyings = [
+      { underlying: 'NIFTY50', displayName: 'NIFTY 50', exchange: 'NSE', lotSize: 75 },
+      { underlying: 'BANKNIFTY', displayName: 'NIFTY BANK', exchange: 'NSE', lotSize: 30 },
+      { underlying: 'SENSEX', displayName: 'SENSEX', exchange: 'BSE', lotSize: 10 },
+    ];
+    assert.equal(resolveOptionUnderlyingMatch(canonicalUnderlyings, 'NIFTY 50').underlying, 'NIFTY50');
+    assert.equal(resolveOptionUnderlyingMatch(canonicalUnderlyings, 'BANKNIFTY').underlying, 'BANKNIFTY');
+    assert.equal(resolveOptionUnderlyingMatch(canonicalUnderlyings, 'SENSEX').underlying, 'SENSEX');
+    assert.deepEqual(resolveOptionUnderlyingMatch(canonicalUnderlyings, 'RELIANCE'), {
+      supported: false,
+      underlying: null,
+      metadata: null,
+    });
+    assert.deepEqual(resolveOptionUnderlyingMatch([], 'NIFTY50'), {
+      supported: false,
+      underlying: null,
+      metadata: null,
+    });
+    // Dynamically enabled individual stock matches cleanly once configured on backend
+    assert.equal(
+      resolveOptionUnderlyingMatch(
+        [...canonicalUnderlyings, { underlying: 'RELIANCE', displayName: 'Reliance', exchange: 'NSE' }],
+        'RELIANCE'
+      ).supported,
+      true
+    );
+
+    // Demo chains expose NIFTY50, BANKNIFTY, and SENSEX with ATM, ITM/OTM, IV, Bid, Ask, LTP
+    globalThis.__TRADEVERSE_MOCK_MODE__ = true;
+    for (const code of ['NIFTY50', 'BANKNIFTY', 'SENSEX']) {
+      const res = await optionsService.getOptionsChain({ underlying: code });
+      assert.equal(res.chain.underlying, code);
+      assert.ok(res.chain.atmStrike > 0);
+      assert.ok(res.chain.expiries.length >= 1);
+      const atmRow = res.chain.rows.find((r) => r.isATM);
+      assert.ok(atmRow);
+      assert.ok(atmRow.ce.bid <= atmRow.ce.ask);
+      assert.ok(atmRow.pe.bid <= atmRow.pe.ask);
+      assert.ok(atmRow.ce.iv > 0 && atmRow.pe.iv > 0);
+    }
+
+    // 5. Synchronous canonical option index lookup never blocks on backend getUnderlyings()
+    assert.equal(resolveIndexId('NIFTY 50'), 'NIFTY50');
+    assert.equal(resolveIndexId('BANK NIFTY'), 'BANKNIFTY');
+    assert.equal(resolveIndexId('BSE SENSEX'), 'SENSEX');
+    assert.equal(resolveKnownOptionIndexUnderlying('NIFTY'), 'NIFTY50');
+    assert.equal(resolveKnownOptionIndexUnderlying('NIFTY 50'), 'NIFTY50');
+    assert.equal(resolveKnownOptionIndexUnderlying('NIFTY-50'), 'NIFTY50');
+    assert.equal(resolveKnownOptionIndexUnderlying('BANK NIFTY'), 'BANKNIFTY');
+    assert.equal(resolveKnownOptionIndexUnderlying('NIFTY BANK'), 'BANKNIFTY');
+    assert.equal(resolveKnownOptionIndexUnderlying('BANKNIFTY'), 'BANKNIFTY');
+    assert.equal(resolveKnownOptionIndexUnderlying('BSE SENSEX'), 'SENSEX');
+    assert.equal(resolveKnownOptionIndexUnderlying('SENSEX'), 'SENSEX');
+    assert.equal(resolveKnownOptionIndexUnderlying('RELIANCE'), null);
+    assert.equal(resolveKnownOptionIndexUnderlying('UNKNOWN'), null);
   } finally {
     apiClient.defaults.adapter = originalAdapter;
     globalThis.__TRADEVERSE_MOCK_MODE__ = undefined;

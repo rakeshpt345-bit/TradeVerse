@@ -15,10 +15,66 @@ function cdfApprox(x) {
 }
 
 const DEMO_UNDERLYINGS = [
-  { id: 'NIFTY50', displayName: 'NIFTY 50', exchange: 'NSE', lotSize: 75, strikeStep: 50 },
-  { id: 'BANKNIFTY', displayName: 'BANKNIFTY', exchange: 'NSE', lotSize: 30, strikeStep: 100 },
-  { id: 'SENSEX', displayName: 'SENSEX', exchange: 'BSE', lotSize: 10, strikeStep: 100 },
+  { id: 'NIFTY50', underlying: 'NIFTY50', displayName: 'NIFTY 50', exchange: 'NSE', lotSize: 75, strikeStep: 50 },
+  { id: 'BANKNIFTY', underlying: 'BANKNIFTY', displayName: 'BANKNIFTY', exchange: 'NSE', lotSize: 30, strikeStep: 100 },
+  { id: 'SENSEX', underlying: 'SENSEX', displayName: 'SENSEX', exchange: 'BSE', lotSize: 10, strikeStep: 100 },
 ];
+
+const UNDERLYING_ALIASES = {
+  NIFTY: 'NIFTY50',
+  NIFTY50: 'NIFTY50',
+  'NIFTY 50': 'NIFTY50',
+  'NIFTY-50': 'NIFTY50',
+  NIFTY_50: 'NIFTY50',
+  NSEI: 'NIFTY50',
+  BANKNIFTY: 'BANKNIFTY',
+  'BANK NIFTY': 'BANKNIFTY',
+  'BANK-NIFTY': 'BANKNIFTY',
+  'NIFTY BANK': 'BANKNIFTY',
+  'NIFTY-BANK': 'BANKNIFTY',
+  NIFTYBANK: 'BANKNIFTY',
+  BANK_NIFTY: 'BANKNIFTY',
+  SENSEX: 'SENSEX',
+  BSESENSEX: 'SENSEX',
+  'BSE SENSEX': 'SENSEX',
+  'BSE-SENSEX': 'SENSEX',
+  SENSEX30: 'SENSEX',
+};
+
+export const KNOWN_OPTION_INDEX_UNDERLYINGS = ['NIFTY50', 'BANKNIFTY', 'SENSEX'];
+
+/**
+ * Resolves a route index identifier or alias to one of the known canonical option-enabled indices
+ * synchronously without waiting on backend underlyings metadata.
+ */
+export function resolveKnownOptionIndexUnderlying(symbolOrId = '') {
+  const clean = String(symbolOrId || '').trim().toUpperCase();
+  if (!clean) return null;
+  const canonical = UNDERLYING_ALIASES[clean] || clean;
+  return KNOWN_OPTION_INDEX_UNDERLYINGS.includes(canonical) ? canonical : null;
+}
+
+/**
+ * Checks whether a symbol or index identifier is explicitly configured
+ * in the backend underlyings list. Prevents rendering fake chains for
+ * unsupported equities.
+ */
+export function resolveOptionUnderlyingMatch(underlyings = [], symbolOrId = '') {
+  const clean = String(symbolOrId || '').trim().toUpperCase();
+  if (!clean || !Array.isArray(underlyings) || underlyings.length === 0) {
+    return { supported: false, underlying: null, metadata: null };
+  }
+  const canonicalCandidate = UNDERLYING_ALIASES[clean] || clean;
+  const match = underlyings.find((item) => {
+    const code = String(item?.underlying || item?.id || '').trim().toUpperCase();
+    return code === canonicalCandidate || code === clean;
+  });
+  if (!match) {
+    return { supported: false, underlying: null, metadata: null };
+  }
+  const code = String(match.underlying || match.id).trim().toUpperCase();
+  return { supported: true, underlying: code, metadata: match };
+}
 
 function buildDemoChain(underlying = 'NIFTY50', requestedExpiry) {
   const idx = MOCK_INDICES.find((i) => i.id === underlying) || MOCK_INDICES[0];

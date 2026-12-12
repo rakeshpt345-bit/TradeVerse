@@ -4,27 +4,22 @@ import {
   Edit3,
   RefreshCw,
   ShieldAlert,
-  TrendingUp,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import OptionChainTable from '../components/options/OptionChainTable';
+import OptionOrderTicket from '../components/options/OptionOrderTicket';
 import Card from '../components/ui/Card';
 import { setWalletState } from '../redux/features/walletSlice';
 import { buildModifyOptionOrderUpdates, optionsService } from '../services/optionsService';
 import { marketSocketService } from '../services/socketService';
-import {
-  calculateVirtualCharges,
-  formatINR,
-  formatNumber,
-  formatTimestamp,
-  formatVolume,
-} from '../utils/formatters';
+import { formatINR, formatNumber, formatTimestamp } from '../utils/formatters';
 
 const DEFAULT_UNDERLYINGS = [
-  { id: 'NIFTY50', displayName: 'NIFTY 50', exchange: 'NSE', lotSize: 75, strikeStep: 50 },
-  { id: 'BANKNIFTY', displayName: 'BANKNIFTY', exchange: 'NSE', lotSize: 30, strikeStep: 100 },
-  { id: 'SENSEX', displayName: 'SENSEX', exchange: 'BSE', lotSize: 10, strikeStep: 100 },
+  { id: 'NIFTY50', underlying: 'NIFTY50', displayName: 'NIFTY 50', exchange: 'NSE', lotSize: 75, strikeStep: 50 },
+  { id: 'BANKNIFTY', underlying: 'BANKNIFTY', displayName: 'BANKNIFTY', exchange: 'NSE', lotSize: 30, strikeStep: 100 },
+  { id: 'SENSEX', underlying: 'SENSEX', displayName: 'SENSEX', exchange: 'BSE', lotSize: 10, strikeStep: 100 },
 ];
 
 const EMPTY_ACCOUNT = {
@@ -50,6 +45,11 @@ function deriveOrderLists(acct) {
   return { orders, pendingOrders, orderHistory, openPositions };
 }
 
+function ticketKeyFromState(ticket) {
+  if (!ticket) return 'none';
+  return `${ticket.mode}:${ticket.underlying}:${ticket.expiryDate}:${ticket.strikePrice}:${ticket.optionType}:${ticket.initialOrderType || 'MARKET'}:${ticket.positionId || ''}`;
+}
+
 export default function Options() {
   const dispatch = useDispatch();
   const availableBalance = useSelector((state) => state.wallet.availableBalance);
@@ -63,12 +63,7 @@ export default function Options() {
   const [loadingChain, setLoadingChain] = useState(true);
   const [activeTab, setActiveTab] = useState('CHAIN'); // CHAIN | POSITIONS | PENDING | HISTORY
 
-  // Order ticket state
   const [ticket, setTicket] = useState(null);
-  const [orderType, setOrderType] = useState('MARKET');
-  const [quantity, setQuantity] = useState(75);
-  const [limitPrice, setLimitPrice] = useState('');
-  const [triggerPrice, setTriggerPrice] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // Inline pending order modify state
@@ -217,6 +212,17 @@ export default function Options() {
     };
   }, [underlying, applyAccountResponse]);
 
+  const selectedSym = ticket?.quote?.contractSymbol;
+  const chainRows = chain?.rows;
+  const liveSelectedQuote = useMemo(() => {
+    if (!selectedSym || !chainRows?.length) return null;
+    for (const row of chainRows) {
+      if (row.ce?.contractSymbol === selectedSym) return row.ce;
+      if (row.pe?.contractSymbol === selectedSym) return row.pe;
+    }
+    return null;
+  }, [selectedSym, chainRows]);
+
   const handleUnderlyingChange = (nextUnderlying) => {
     setUnderlying(nextUnderlying);
     setSelectedExpiry('');
@@ -226,7 +232,6 @@ export default function Options() {
   };
 
   const openBuyTicket = (strikePrice, optionType, quote) => {
-    const lot = quote?.lotSize || chain?.lotSize || 75;
     setTicket({
       mode: 'ORDER',
       side: 'BUY',
@@ -236,10 +241,6 @@ export default function Options() {
       expiryDate: chain?.selectedExpiry || quote?.expiryDate,
       quote,
     });
-    setOrderType('MARKET');
-    setQuantity(lot);
-    setLimitPrice(String(quote.ask ?? quote.ltp ?? ''));
-    setTriggerPrice('');
     setErrorMsg('');
     setFeedback(null);
   };
@@ -261,6 +262,8 @@ export default function Options() {
       expiryDate: position.expiryDate,
       underlying: position.underlying,
       maxQuantity: avail,
+      initialOrderType,
+      initialQuantity: qty,
       quote: {
         contractSymbol: position.contractSymbol,
         lotSize: position.lotSize,
@@ -269,19 +272,6 @@ export default function Options() {
         ask: position.latestAsk ?? position.currentPrice,
       },
     });
-    setOrderType(initialOrderType);
-    setQuantity(qty);
-    setLimitPrice(String(bid || position.currentPrice || ''));
-    if (initialOrderType === 'STOP_LOSS' || initialOrderType === 'STOP_LIMIT') {
-      const suggestedSl = Math.max(0.05, Number((bid * 0.9).toFixed(2)));
-      setTriggerPrice(String(suggestedSl));
-      setLimitPrice(String(Math.max(0.05, Number((suggestedSl * 0.98).toFixed(2)))));
-    } else if (initialOrderType === 'TARGET') {
-      const suggestedTgt = Number((bid * 1.15).toFixed(2));
-      setTriggerPrice(String(suggestedTgt));
-    } else {
-      setTriggerPrice('');
-    }
     setErrorMsg('');
     setFeedback(null);
   };
@@ -304,99 +294,6 @@ export default function Options() {
       setFeedback(`Closed ${avail} qty of ${position.contractSymbol} at Market Bid.`);
     } catch (err) {
       setErrorMsg(err.message || 'Could not execute full exit.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const estimatedReferencePrice = useMemo(() => {
-    if (!ticket) return 0;
-    if (orderType === 'LIMIT' || orderType === 'STOP_LIMIT') {
-      return Number(limitPrice) || 0;
-    }
-    if (orderType === 'STOP_LOSS' || orderType === 'TARGET') {
-      return Number(triggerPrice) || 0;
-    }
-    return ticket.side === 'BUY'
-      ? Number(ticket.quote?.ask ?? ticket.quote?.ltp ?? 0)
-      : Number(ticket.quote?.bid ?? ticket.quote?.ltp ?? 0);
-  }, [ticket, orderType, limitPrice, triggerPrice]);
-
-  const estimatedOrderValue = useMemo(() => {
-    const q = Math.max(0, Number(quantity) || 0);
-    return Number((q * estimatedReferencePrice).toFixed(2));
-  }, [quantity, estimatedReferencePrice]);
-
-  const estimatedCharges = useMemo(
-    () => calculateVirtualCharges(estimatedOrderValue, 0),
-    [estimatedOrderValue]
-  );
-
-  const handleSubmitOptionOrder = async (e) => {
-    e.preventDefault();
-    if (!ticket) return;
-
-    const cleanQty = Math.floor(Number(quantity));
-    if (!Number.isFinite(cleanQty) || cleanQty <= 0) {
-      setErrorMsg('Quantity must be a positive whole number.');
-      return;
-    }
-    if (ticket.side === 'SELL' && ticket.maxQuantity && cleanQty > ticket.maxQuantity) {
-      setErrorMsg(`Exit quantity exceeds available quantity (${ticket.maxQuantity}).`);
-      return;
-    }
-    if ((orderType === 'LIMIT' || orderType === 'STOP_LIMIT') && !(Number(limitPrice) > 0)) {
-      setErrorMsg('Limit price must be positive.');
-      return;
-    }
-    if (
-      (orderType === 'STOP_LOSS' || orderType === 'STOP_LIMIT' || orderType === 'TARGET') &&
-      !(Number(triggerPrice) > 0)
-    ) {
-      setErrorMsg('Trigger price must be positive.');
-      return;
-    }
-
-    setSubmitting(true);
-    setErrorMsg('');
-    setFeedback(null);
-
-    try {
-      let res;
-      if (ticket.mode === 'EXIT' && (orderType === 'MARKET' || orderType === 'LIMIT')) {
-        res = await optionsService.exitOptionPosition(ticket.positionId, {
-          quantity: cleanQty,
-          orderType,
-          limitPrice: orderType === 'LIMIT' ? Number(limitPrice) : undefined,
-        });
-      } else {
-        res = await optionsService.placeOptionOrder({
-          underlying: ticket.underlying || underlying,
-          expiryDate: ticket.expiryDate || chain?.selectedExpiry,
-          strikePrice: ticket.strikePrice,
-          optionType: ticket.optionType,
-          side: ticket.side,
-          orderType,
-          quantity: cleanQty,
-          limitPrice:
-            orderType === 'LIMIT' || orderType === 'STOP_LIMIT'
-              ? Number(limitPrice)
-              : undefined,
-          triggerPrice:
-            orderType === 'STOP_LOSS' || orderType === 'STOP_LIMIT' || orderType === 'TARGET'
-              ? Number(triggerPrice)
-              : undefined,
-        });
-      }
-      applyAccountResponse(res);
-      setFeedback(
-        `${res.order?.status || 'SUBMITTED'}: ${res.order?.side || ticket.side} ${cleanQty} qty ${
-          res.order?.contractSymbol || ticket.quote?.contractSymbol
-        }`
-      );
-      setTicket(null);
-    } catch (err) {
-      setErrorMsg(err.message || 'Option order could not be placed.');
     } finally {
       setSubmitting(false);
     }
@@ -453,13 +350,6 @@ export default function Options() {
     }
   };
 
-  const availableTicketOrderTypes =
-    ticket?.side === 'BUY'
-      ? ['MARKET', 'LIMIT']
-      : ['MARKET', 'LIMIT', 'STOP_LOSS', 'STOP_LIMIT', 'TARGET'];
-
-  const lotUnit = ticket?.quote?.lotSize || chain?.lotSize || 75;
-
   return (
     <div className="space-y-5">
       {/* Mandatory Synthetic Options Transparency Banner */}
@@ -493,20 +383,23 @@ export default function Options() {
       <Card className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
-            {underlyings.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleUnderlyingChange(item.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  underlying === item.id
-                    ? 'bg-white dark:bg-slate-900 text-[#00B386] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                }`}
-              >
-                {item.displayName || item.id}
-              </button>
-            ))}
+            {underlyings.map((item) => {
+              const code = item.underlying || item.id;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => handleUnderlyingChange(code)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    underlying === code
+                      ? 'bg-white dark:bg-slate-900 text-[#00B386] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  {item.displayName || code}
+                </button>
+              );
+            })}
           </div>
 
           {chain && (
@@ -596,144 +489,13 @@ export default function Options() {
         <div className={ticket ? 'lg:col-span-8' : 'lg:col-span-12'}>
           {activeTab === 'CHAIN' && (
             <Card className="overflow-hidden">
-              {loadingChain && !chain ? (
-                <div className="p-10 text-center text-xs text-slate-500">
-                  Calculating Black-Scholes options chain...
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[11px] font-mono-num border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                        <th colSpan={7} className="py-2 px-2 text-center text-emerald-600 font-bold">
-                          CALLS (CE) — Delta / OI / IV / Bid-Ask / LTP
-                        </th>
-                        <th className="py-2 px-3 text-center bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold">
-                          STRIKE
-                        </th>
-                        <th colSpan={7} className="py-2 px-2 text-center text-rose-600 font-bold">
-                          PUTS (PE) — LTP / Bid-Ask / IV / OI / Delta
-                        </th>
-                      </tr>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 bg-slate-50/50 dark:bg-slate-900/30">
-                        <th className="py-2 px-2 text-right">Delta</th>
-                        <th className="py-2 px-2 text-right hidden md:table-cell">Theta</th>
-                        <th className="py-2 px-2 text-right hidden lg:table-cell">Vega</th>
-                        <th className="py-2 px-2 text-right hidden xl:table-cell">OI</th>
-                        <th className="py-2 px-2 text-right">IV%</th>
-                        <th className="py-2 px-2 text-right hidden sm:table-cell">Bid / Ask</th>
-                        <th className="py-2 px-2 text-right">CE LTP</th>
-                        <th className="py-2 px-3 text-center bg-slate-100 dark:bg-slate-800">₹</th>
-                        <th className="py-2 px-2 text-left">PE LTP</th>
-                        <th className="py-2 px-2 text-left hidden sm:table-cell">Bid / Ask</th>
-                        <th className="py-2 px-2 text-left">IV%</th>
-                        <th className="py-2 px-2 text-left hidden xl:table-cell">OI</th>
-                        <th className="py-2 px-2 text-left hidden lg:table-cell">Vega</th>
-                        <th className="py-2 px-2 text-left hidden md:table-cell">Theta</th>
-                        <th className="py-2 px-2 text-left">Delta</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                      {(chain?.rows || []).map((row) => (
-                        <tr
-                          key={row.strikePrice}
-                          className={
-                            row.isATM
-                              ? 'bg-emerald-50/60 dark:bg-emerald-500/10'
-                              : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
-                          }
-                        >
-                          {/* CE */}
-                          <td className="py-2 px-2 text-right text-slate-600 dark:text-slate-300">
-                            {row.ce.delta.toFixed(2)}
-                          </td>
-                          <td className="py-2 px-2 text-right text-rose-500 hidden md:table-cell">
-                            {row.ce.theta.toFixed(2)}
-                          </td>
-                          <td className="py-2 px-2 text-right text-slate-500 hidden lg:table-cell">
-                            {row.ce.vega.toFixed(2)}
-                          </td>
-                          <td className="py-2 px-2 text-right text-slate-500 hidden xl:table-cell">
-                            {formatVolume(row.ce.openInterest || 0)}
-                          </td>
-                          <td className="py-2 px-2 text-right text-slate-500">{row.ce.iv}%</td>
-                          <td className="py-2 px-2 text-right text-[10px] text-slate-400 hidden sm:table-cell">
-                            {row.ce.bid}/{row.ce.ask}
-                          </td>
-                          <td className="py-2 px-2 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <span
-                                className={`font-bold ${
-                                  row.ce.isITM
-                                    ? 'text-emerald-700 dark:text-emerald-300'
-                                    : 'text-slate-900 dark:text-white'
-                                }`}
-                              >
-                                ₹{row.ce.ltp.toFixed(2)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => openBuyTicket(row.strikePrice, 'CE', row.ce)}
-                                className="px-1.5 py-0.5 rounded bg-[#00B386] text-white text-[10px] font-sans font-bold hover:bg-[#009973]"
-                              >
-                                Buy CE
-                              </button>
-                            </div>
-                          </td>
-
-                          {/* STRIKE */}
-                          <td className="py-2 px-3 text-center font-bold bg-slate-100/80 dark:bg-slate-800/80 text-slate-900 dark:text-white">
-                            <div className="flex flex-col items-center">
-                              <span>{row.strikePrice}</span>
-                              <span className="text-[9px] font-sans font-semibold text-slate-500">
-                                {row.isATM ? 'ATM' : `${row.ce.moneyness}/${row.pe.moneyness}`}
-                              </span>
-                            </div>
-                          </td>
-
-                          {/* PE */}
-                          <td className="py-2 px-2 text-left">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openBuyTicket(row.strikePrice, 'PE', row.pe)}
-                                className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-sans font-bold hover:bg-rose-600"
-                              >
-                                Buy PE
-                              </button>
-                              <span
-                                className={`font-bold ${
-                                  row.pe.isITM
-                                    ? 'text-emerald-700 dark:text-emerald-300'
-                                    : 'text-slate-900 dark:text-white'
-                                }`}
-                              >
-                                ₹{row.pe.ltp.toFixed(2)}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-2 px-2 text-left text-[10px] text-slate-400 hidden sm:table-cell">
-                            {row.pe.bid}/{row.pe.ask}
-                          </td>
-                          <td className="py-2 px-2 text-left text-slate-500">{row.pe.iv}%</td>
-                          <td className="py-2 px-2 text-left text-slate-500 hidden xl:table-cell">
-                            {formatVolume(row.pe.openInterest || 0)}
-                          </td>
-                          <td className="py-2 px-2 text-left text-slate-500 hidden lg:table-cell">
-                            {row.pe.vega.toFixed(2)}
-                          </td>
-                          <td className="py-2 px-2 text-left text-rose-500 hidden md:table-cell">
-                            {row.pe.theta.toFixed(2)}
-                          </td>
-                          <td className="py-2 px-2 text-left text-slate-600 dark:text-slate-300">
-                            {row.pe.delta.toFixed(2)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              <OptionChainTable
+                chain={chain}
+                loading={loadingChain}
+                selectedContractSymbol={ticket?.quote?.contractSymbol}
+                showExtendedGreeks
+                onSelectContract={openBuyTicket}
+              />
             </Card>
           )}
 
@@ -1146,184 +908,27 @@ export default function Options() {
           )}
         </div>
 
-        {/* Virtual Option Order Ticket */}
+        {/* Shared Canonical Virtual Option Order Ticket */}
         {ticket && (
-          <Card className="lg:col-span-4 p-4 sm:p-5 space-y-4 border-2 border-[#00B386]/35">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <span
-                  className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold mb-1 ${
-                    ticket.side === 'BUY'
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-rose-500/15 text-rose-600'
-                  }`}
-                >
-                  {ticket.side === 'BUY' ? 'BUY LONG OPTION' : 'CLOSE LONG OPTION'}
-                </span>
-                <h3 className="text-sm font-display font-bold text-slate-900 dark:text-white">
-                  {ticket.quote?.contractSymbol}
-                </h3>
-                <p className="text-[11px] text-slate-500 font-mono-num mt-0.5">
-                  Bid ₹{Number(ticket.quote?.bid ?? 0).toFixed(2)} • Ask ₹
-                  {Number(ticket.quote?.ask ?? 0).toFixed(2)} • LTP ₹
-                  {Number(ticket.quote?.ltp ?? 0).toFixed(2)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTicket(null)}
-                className="text-xs text-slate-400 hover:text-slate-700"
-              >
-                Close
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitOptionOrder} className="space-y-3">
-              <div className="flex flex-wrap gap-1.5">
-                {availableTicketOrderTypes.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setOrderType(t)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
-                      orderType === t
-                        ? 'border-[#00B386] bg-[#E6FAF4] dark:bg-emerald-500/15 text-[#00B386]'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                    }`}
-                  >
-                    {t.replace('_', ' ')}
-                  </button>
-                ))}
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                  <span>Quantity (1 lot = {lotUnit} units)</span>
-                  {ticket.maxQuantity && (
-                    <span className="text-[11px] text-slate-400">
-                      Avail: {ticket.maxQuantity}
-                    </span>
-                  )}
-                </div>
-                <input
-                  type="number"
-                  min={1}
-                  max={ticket.maxQuantity || undefined}
-                  value={quantity}
-                  onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono-num"
-                />
-                <div className="flex flex-wrap gap-1.5 mt-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setQuantity(lotUnit)}
-                    className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold"
-                  >
-                    1 Lot ({lotUnit})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setQuantity(lotUnit * 2)}
-                    className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold"
-                  >
-                    2 Lots ({lotUnit * 2})
-                  </button>
-                  {ticket.maxQuantity && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setQuantity(Math.max(1, Math.floor(ticket.maxQuantity / 2)))
-                        }
-                        className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold"
-                      >
-                        Half ({Math.max(1, Math.floor(ticket.maxQuantity / 2))})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setQuantity(ticket.maxQuantity)}
-                        className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold"
-                      >
-                        Max ({ticket.maxQuantity})
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {(orderType === 'STOP_LOSS' ||
-                orderType === 'STOP_LIMIT' ||
-                orderType === 'TARGET') && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                    {orderType === 'TARGET' ? 'Target Trigger Bid (₹)' : 'Stop Trigger Bid (₹)'}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0.05"
-                    value={triggerPrice}
-                    onChange={(e) => setTriggerPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono-num"
-                    required
-                  />
-                </div>
-              )}
-
-              {(orderType === 'LIMIT' || orderType === 'STOP_LIMIT') && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                    Limit Premium (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0.05"
-                    value={limitPrice}
-                    onChange={(e) => setLimitPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono-num"
-                    required
-                  />
-                </div>
-              )}
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 text-xs space-y-1 font-mono-num">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Execution Side</span>
-                  <strong>{ticket.side === 'BUY' ? 'Ask Price' : 'Bid Price'}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Est. Order Value</span>
-                  <strong>{formatINR(estimatedOrderValue)}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Est. Sim Charges</span>
-                  <strong>{formatINR(estimatedCharges)}</strong>
-                </div>
-                <div className="flex justify-between border-t border-slate-200 dark:border-slate-800 pt-1">
-                  <span className="text-slate-500">Available Virtual Cash</span>
-                  <strong className="text-[#00B386]">{formatINR(availableBalance)}</strong>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className={`w-full py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 ${
-                  ticket.side === 'BUY'
-                    ? 'bg-[#00B386] hover:bg-[#009973]'
-                    : 'bg-rose-500 hover:bg-rose-600'
-                } disabled:opacity-60`}
-              >
-                <TrendingUp className="w-4 h-4" />
-                <span>
-                  {submitting
-                    ? 'Submitting...'
-                    : `${ticket.side === 'BUY' ? 'Buy' : 'Exit'} ${ticket.optionType} (${quantity} qty)`}
-                </span>
-              </button>
-            </form>
-          </Card>
+          <div className="lg:col-span-4">
+            <OptionOrderTicket
+              key={ticketKeyFromState(ticket)}
+              ticket={ticket}
+              chainLotSize={chain?.lotSize}
+              liveQuote={liveSelectedQuote}
+              onClose={() => setTicket(null)}
+              onError={(msg) => setErrorMsg(msg)}
+              onSuccess={(res, { cleanQty, side }) => {
+                applyAccountResponse(res);
+                setFeedback(
+                  `${res.order?.status || 'SUBMITTED'}: ${res.order?.side || side} ${cleanQty} qty ${
+                    res.order?.contractSymbol || ticket.quote?.contractSymbol
+                  }`
+                );
+                setTicket(null);
+              }}
+            />
+          </div>
         )}
       </div>
     </div>

@@ -8,6 +8,7 @@ import Card from '../components/ui/Card';
 import { setSelectedExchange, setSelectedSymbol } from '../redux/features/marketSlice';
 import { toggleWatchlist } from '../redux/features/watchlistSlice';
 import { getStockPrice } from '../services/mockData';
+import { resolveIndexId } from '../services/marketService';
 import { SECTORS } from '../utils/constants';
 import { formatINR, formatVolume } from '../utils/formatters';
 import { createHoldingKey } from '../utils/money';
@@ -90,21 +91,24 @@ export default function Markets() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {indices.map((idx) => (
-            <button
-              key={idx.id}
-              type="button"
-              onClick={() => navigate(`/indices/${encodeURIComponent(idx.id || idx.name)}`)}
-              aria-label={`Open ${idx.name} index details`}
-              className="px-3.5 py-2 rounded-xl tv-card tv-card-hover flex items-center gap-3 text-xs cursor-pointer"
-            >
-              <span className="font-semibold text-slate-500 dark:text-slate-400">{idx.name}</span>
-              <span className="font-mono-num font-bold text-slate-900 dark:text-white">
-                {idx.value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-              </span>
-              <PriceDelta changePercent={idx.changePercent} showAmount={false} size="xs" />
-            </button>
-          ))}
+          {indices.map((idx) => {
+            const targetId = resolveIndexId(idx.id || idx.name);
+            return (
+              <button
+                key={targetId || idx.name}
+                type="button"
+                onClick={() => navigate(`/indices/${encodeURIComponent(targetId)}`)}
+                aria-label={`Open ${idx.name} index details`}
+                className="px-3.5 py-2 rounded-xl tv-card tv-card-hover flex items-center gap-3 text-xs cursor-pointer"
+              >
+                <span className="font-semibold text-slate-500 dark:text-slate-400">{idx.name}</span>
+                <span className="font-mono-num font-bold text-slate-900 dark:text-white">
+                  {idx.value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+                <PriceDelta changePercent={idx.changePercent} showAmount={false} size="xs" />
+              </button>
+            );
+          })}
         </div>
       </div>
 

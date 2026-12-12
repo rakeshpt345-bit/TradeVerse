@@ -4,9 +4,54 @@ import { useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
 import PriceDelta from '../components/common/PriceDelta';
 import InteractiveChartWorkspace from '../components/market/InteractiveChartWorkspace';
+import ChartOptionChainSection from '../components/options/ChartOptionChainSection';
 import Card from '../components/ui/Card';
 import { marketService, resolveIndexId } from '../services/marketService';
+import {
+  optionsService,
+  resolveKnownOptionIndexUnderlying,
+  resolveOptionUnderlyingMatch,
+} from '../services/optionsService';
 import { formatNumber } from '../utils/formatters';
+
+const KNOWN_INDEX_FALLBACK_META = {
+  NIFTY50: {
+    id: 'NIFTY50',
+    name: 'NIFTY 50',
+    exchange: 'NSE',
+    value: null,
+    change: 0,
+    changePercent: 0,
+    open: null,
+    high: null,
+    low: null,
+    prevClose: null,
+  },
+  BANKNIFTY: {
+    id: 'BANKNIFTY',
+    name: 'NIFTY BANK',
+    exchange: 'NSE',
+    value: null,
+    change: 0,
+    changePercent: 0,
+    open: null,
+    high: null,
+    low: null,
+    prevClose: null,
+  },
+  SENSEX: {
+    id: 'SENSEX',
+    name: 'SENSEX',
+    exchange: 'BSE',
+    value: null,
+    change: 0,
+    changePercent: 0,
+    open: null,
+    high: null,
+    low: null,
+    prevClose: null,
+  },
+};
 
 function getIndexDescription(indexId) {
   if (indexId === 'NIFTY50') {
@@ -38,6 +83,25 @@ export default function IndexDetails() {
   });
   const [timeframe, setTimeframe] = useState('1D');
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [optionUnderlyings, setOptionUnderlyings] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadOptionUnderlyings() {
+      try {
+        const res = await optionsService.getUnderlyings();
+        if (active && Array.isArray(res?.underlyings)) {
+          setOptionUnderlyings(res.underlyings);
+        }
+      } catch {
+        // Fallback keeps NIFTY50/BANKNIFTY/SENSEX resilient while ChartOptionChainSection fetches canonical data
+      }
+    }
+    loadOptionUnderlyings();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -112,6 +176,18 @@ export default function IndexDetails() {
     : fetchedIndex;
 
   const loading = !index && !currentErrorKind;
+  const knownOptionUnderlying = resolveKnownOptionIndexUnderlying(resolvedId);
+  const effectiveIndex =
+    index || (!isConfirmedNotFound && knownOptionUnderlying ? KNOWN_INDEX_FALLBACK_META[knownOptionUnderlying] : null);
+  const optionMetaMatch = useMemo(
+    () =>
+      resolveOptionUnderlyingMatch(
+        optionUnderlyings,
+        knownOptionUnderlying || effectiveIndex?.id || resolvedId
+      ),
+    [optionUnderlyings, knownOptionUnderlying, effectiveIndex?.id, resolvedId]
+  );
+  const optionUnderlying = knownOptionUnderlying || (optionMetaMatch.supported ? optionMetaMatch.underlying : null);
 
   const switcherIndices = useMemo(() => {
     if (indices.length > 0) return indices;
@@ -122,7 +198,7 @@ export default function IndexDetails() {
     ];
   }, [indices]);
 
-  if (loading) {
+  if (loading && !effectiveIndex) {
     return (
       <Card className="p-10 text-center max-w-2xl mx-auto my-8 text-sm text-slate-500">
         Loading {resolvedId || 'index'} market data...
@@ -131,7 +207,7 @@ export default function IndexDetails() {
   }
 
   // Genuine 404 Not Found state
-  if (isConfirmedNotFound || (!index && !currentErrorKind)) {
+  if (isConfirmedNotFound || (!effectiveIndex && !currentErrorKind)) {
     return (
       <Card className="p-10 text-center max-w-xl mx-auto my-8 space-y-4">
         <div className="h-14 w-14 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-500 flex items-center justify-center mx-auto">
@@ -170,8 +246,8 @@ export default function IndexDetails() {
     );
   }
 
-  // Recoverable 429 / network / 5xx state ONLY when no cached Redux data is available
-  if (!index && currentErrorKind) {
+  // Recoverable 429 / network / 5xx state ONLY when no cached or known index layout is available
+  if (!effectiveIndex && currentErrorKind) {
     return (
       <Card className="p-10 text-center max-w-xl mx-auto my-8 space-y-4">
         <div className="h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
@@ -207,22 +283,26 @@ export default function IndexDetails() {
   }
 
   const indexChartModel = {
-    symbol: index.id,
-    name: index.name,
-    exchange: index.exchange,
-    value: index.value,
-    price: index.value,
-    prices: { [index.exchange]: index.value },
-    change: index.change,
-    changePercent: index.changePercent,
-    open: index.open,
-    high: index.high,
-    low: index.low,
-    prevClose: index.prevClose,
-    candles: index.candles,
-    shortCode: index.exchange,
+    symbol: effectiveIndex.id,
+    name: effectiveIndex.name,
+    exchange: effectiveIndex.exchange,
+    value: effectiveIndex.value ?? 0,
+    price: effectiveIndex.value ?? 0,
+    prices: { [effectiveIndex.exchange]: effectiveIndex.value ?? 0 },
+    change: effectiveIndex.change ?? 0,
+    changePercent: effectiveIndex.changePercent ?? 0,
+    open: effectiveIndex.open ?? 0,
+    high: effectiveIndex.high ?? 0,
+    low: effectiveIndex.low ?? 0,
+    prevClose: effectiveIndex.prevClose ?? 0,
+    candles: effectiveIndex.candles,
+    shortCode: effectiveIndex.exchange,
     badgeBg:
-      index.id === 'NIFTY50' ? '#00B386' : index.id === 'BANKNIFTY' ? '#7C3AED' : '#2563EB',
+      effectiveIndex.id === 'NIFTY50'
+        ? '#00B386'
+        : effectiveIndex.id === 'BANKNIFTY'
+        ? '#7C3AED'
+        : '#2563EB',
   };
 
   return (
@@ -240,8 +320,8 @@ export default function IndexDetails() {
 
         <div className="flex items-center gap-2 flex-wrap">
           {switcherIndices.map((item) => {
-            const itemId = item.id || resolveIndexId(item.name);
-            const active = itemId === index.id;
+            const itemId = resolveIndexId(item.id || item.name);
+            const active = itemId === effectiveIndex.id;
             return (
               <button
                 key={itemId}
@@ -283,52 +363,68 @@ export default function IndexDetails() {
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-display font-bold text-slate-900 dark:text-white">
-              {index.name}
+              {effectiveIndex.name}
             </h1>
             <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-              {index.exchange}
+              {effectiveIndex.exchange}
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/30">
               Simulated Benchmark Index
             </span>
           </div>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Track simulated {index.exchange} benchmark index performance, session range, and
-            technical levels.
+            Track simulated {effectiveIndex.exchange} benchmark index performance, session range,
+            technical levels, and synthetic options.
           </p>
         </div>
 
         <div className="text-left sm:text-right">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Simulated {index.exchange} Index Value
+            Simulated {effectiveIndex.exchange} Index Value
           </p>
           <p className="text-2xl sm:text-3xl font-display font-extrabold font-mono-num text-slate-900 dark:text-white">
-            {formatNumber(index.value, 2)}
+            {effectiveIndex.value != null ? formatNumber(effectiveIndex.value, 2) : 'Loading...'}
           </p>
-          <PriceDelta
-            change={index.change}
-            changePercent={index.changePercent}
-            isCurrency={false}
-            size="sm"
-          />
+          {effectiveIndex.value != null && (
+            <PriceDelta
+              change={effectiveIndex.change}
+              changePercent={effectiveIndex.changePercent}
+              isCurrency={false}
+              size="sm"
+            />
+          )}
         </div>
       </Card>
 
-      {/* Main Interactive Chart + Session Range Cards */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <Card className="xl:col-span-9 p-5">
-          <InteractiveChartWorkspace
-            mode="index"
-            stock={indexChartModel}
-            exchange={index.exchange}
-            timeframe={timeframe}
-            onTimeframeChange={setTimeframe}
-            inlineHeight={400}
-            showToolsInline
-            showBottomStats
-          />
-        </Card>
+      {/* Main Chart Column + Right Info Column */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Main Chart Column: Interactive Chart + Option Chain directly below */}
+        <div className="xl:col-span-9 space-y-5 min-w-0">
+          <Card className="p-5">
+            <InteractiveChartWorkspace
+              mode="index"
+              stock={indexChartModel}
+              exchange={effectiveIndex.exchange}
+              timeframe={timeframe}
+              onTimeframeChange={setTimeframe}
+              inlineHeight={400}
+              showToolsInline
+              showBottomStats
+            />
+          </Card>
 
+          {optionUnderlying && (
+            <ChartOptionChainSection
+              key={optionUnderlying}
+              underlying={optionUnderlying}
+              displayName={optionMetaMatch.metadata?.displayName || effectiveIndex.name}
+              exchange={optionMetaMatch.metadata?.exchange || effectiveIndex.exchange}
+              spotPrice={effectiveIndex.value ?? null}
+            />
+          )}
+        </div>
+
+        {/* Right Sidebar Column: Session Stats + About Index */}
         <div className="xl:col-span-3 space-y-5">
           <Card className="p-5 space-y-3">
             <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
@@ -336,16 +432,25 @@ export default function IndexDetails() {
             </h2>
             <div className="grid grid-cols-2 gap-3 text-sm">
               {[
-                { label: 'Open', value: formatNumber(index.open, 2) },
-                { label: 'Prev Close', value: formatNumber(index.prevClose, 2) },
+                {
+                  label: 'Open',
+                  value: effectiveIndex.open != null ? formatNumber(effectiveIndex.open, 2) : '—',
+                },
+                {
+                  label: 'Prev Close',
+                  value:
+                    effectiveIndex.prevClose != null
+                      ? formatNumber(effectiveIndex.prevClose, 2)
+                      : '—',
+                },
                 {
                   label: 'Day High',
-                  value: formatNumber(index.high, 2),
+                  value: effectiveIndex.high != null ? formatNumber(effectiveIndex.high, 2) : '—',
                   accent: 'text-[#00B386]',
                 },
                 {
                   label: 'Day Low',
-                  value: formatNumber(index.low, 2),
+                  value: effectiveIndex.low != null ? formatNumber(effectiveIndex.low, 2) : '—',
                   accent: 'text-rose-500',
                 },
               ].map((stat) => (
@@ -369,10 +474,10 @@ export default function IndexDetails() {
           <Card className="p-5 space-y-2.5">
             <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100">
               <Info className="w-4 h-4 text-[#00B386] shrink-0" />
-              <h2 className="text-sm font-display font-bold">About {index.name}</h2>
+              <h2 className="text-sm font-display font-bold">About {effectiveIndex.name}</h2>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              {getIndexDescription(index.id)}
+              {getIndexDescription(effectiveIndex.id)}
             </p>
             <button
               type="button"

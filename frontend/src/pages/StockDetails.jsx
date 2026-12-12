@@ -5,6 +5,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import PriceDelta from '../components/common/PriceDelta';
 import StockBadge from '../components/common/StockBadge';
 import InteractiveChartWorkspace from '../components/market/InteractiveChartWorkspace';
+import ChartOptionChainSection from '../components/options/ChartOptionChainSection';
 import Card from '../components/ui/Card';
 import {
   setSelectedExchange,
@@ -13,6 +14,7 @@ import {
 import { toggleWatchlist } from '../redux/features/watchlistSlice';
 import { marketService } from '../services/marketService';
 import { getStockPrice } from '../services/mockData';
+import { optionsService, resolveOptionUnderlyingMatch } from '../services/optionsService';
 import { formatINR, formatVolume } from '../utils/formatters';
 import { createHoldingKey, mulMoney, subMoney } from '../utils/money';
 
@@ -40,6 +42,30 @@ export default function StockDetails() {
   const [errorState, setErrorState] = useState({ kind: null, message: null });
   const [timeframe, setTimeframe] = useState('1D');
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [optionUnderlyings, setOptionUnderlyings] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    async function checkOptionSupport() {
+      try {
+        const res = await optionsService.getUnderlyings();
+        if (active && Array.isArray(res?.underlyings)) {
+          setOptionUnderlyings(res.underlyings);
+        }
+      } catch {
+        if (active) setOptionUnderlyings([]);
+      }
+    }
+    checkOptionSupport();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const optionSupport = useMemo(
+    () => resolveOptionUnderlyingMatch(optionUnderlyings, normalizedSymbol),
+    [optionUnderlyings, normalizedSymbol]
+  );
 
   useEffect(() => {
     let active = true;
@@ -291,18 +317,31 @@ export default function StockDetails() {
       </Card>
 
       {/* Chart + Market Fundamentals Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <Card className="xl:col-span-8 p-5">
-          <InteractiveChartWorkspace
-            stock={stock}
-            exchange={activeExchange}
-            timeframe={timeframe}
-            onTimeframeChange={setTimeframe}
-            onExchangeChange={switchExchange}
-            inlineHeight={390}
-            showToolsInline
-          />
-        </Card>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="xl:col-span-8 space-y-5 min-w-0">
+          <Card className="p-5">
+            <InteractiveChartWorkspace
+              stock={stock}
+              exchange={activeExchange}
+              timeframe={timeframe}
+              onTimeframeChange={setTimeframe}
+              onExchangeChange={switchExchange}
+              inlineHeight={390}
+              showToolsInline
+            />
+          </Card>
+
+          {/* Render Option Chain directly below chart ONLY when backend confirms contracts exist for this symbol */}
+          {optionSupport.supported && (
+            <ChartOptionChainSection
+              key={optionSupport.underlying}
+              underlying={optionSupport.underlying}
+              displayName={stock.name}
+              exchange={activeExchange}
+              spotPrice={exchangePrice}
+            />
+          )}
+        </div>
 
         <div className="xl:col-span-4 space-y-5">
           <Card className="p-5 space-y-3">
